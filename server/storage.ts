@@ -15,58 +15,111 @@ const CMS_FILE = path.join(DATA_DIR, 'cms-data.json');
 const AUTH_FILE = path.join(DATA_DIR, 'admin-auth.json');
 const SETTINGS_FILE = path.join(DATA_DIR, 'integration-settings.json');
 
-function ensureDataDir(): void {
-  if (!fs.existsSync(DATA_DIR)) {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
+let memorySettings: IntegrationSettings | null = null;
+let memoryCmsData: CmsData | null = null;
+let memoryStoredAdmin: StoredAdminRecord | null = null;
+
+function ensureDataDir(): boolean {
+  try {
+    if (!fs.existsSync(DATA_DIR)) {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+    }
+    return true;
+  } catch {
+    return false;
   }
 }
 
 export function readIntegrationSettings(): IntegrationSettings {
-  ensureDataDir();
-  const envGas = String(process.env.GAS_WEBAPP_URL || '').trim();
+  const envGas = String(
+    process.env.GAS_WEBAPP_URL || process.env.VITE_GAS_WEBAPP_URL || ''
+  ).trim();
+  if (memorySettings) {
+    return memorySettings;
+  }
   if (!fs.existsSync(SETTINGS_FILE)) {
     const initial: IntegrationSettings = {
       isPreview: IS_PREVIEW,
       gasWebAppUrl: envGas,
     };
-    fs.writeFileSync(SETTINGS_FILE, JSON.stringify(initial, null, 2), 'utf8');
+    memorySettings = initial;
+    if (ensureDataDir()) {
+      try {
+        fs.writeFileSync(SETTINGS_FILE, JSON.stringify(initial, null, 2), 'utf8');
+      } catch {
+        // Read-only / ephemeral FS
+      }
+    }
     return initial;
   }
   try {
     const parsed = JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8')) as Partial<IntegrationSettings>;
-    return {
-      isPreview: typeof parsed.isPreview === 'boolean' ? parsed.isPreview : IS_PREVIEW,
-      gasWebAppUrl: typeof parsed.gasWebAppUrl === 'string' && parsed.gasWebAppUrl ? parsed.gasWebAppUrl : envGas,
+    const savedGas = typeof parsed.gasWebAppUrl === 'string' ? parsed.gasWebAppUrl.trim() : '';
+    const resolvedGas = savedGas || envGas;
+    // Jika kode sudah diatur IS_PREVIEW=false dan URL GAS tersedia dari env sementara file lama kosong, ikuti IS_PREVIEW
+    const resolvedPreview =
+      !savedGas && envGas && !IS_PREVIEW
+        ? false
+        : typeof parsed.isPreview === 'boolean'
+          ? parsed.isPreview
+          : IS_PREVIEW;
+    const result: IntegrationSettings = {
+      isPreview: resolvedPreview,
+      gasWebAppUrl: resolvedGas,
     };
+    memorySettings = result;
+    return result;
   } catch {
     return { isPreview: IS_PREVIEW, gasWebAppUrl: envGas };
   }
 }
 
 export function writeIntegrationSettings(settings: IntegrationSettings): IntegrationSettings {
-  ensureDataDir();
-  fs.writeFileSync(SETTINGS_FILE, JSON.stringify(settings, null, 2), 'utf8');
+  memorySettings = settings;
+  if (ensureDataDir()) {
+    try {
+      fs.writeFileSync(SETTINGS_FILE, JSON.stringify(settings, null, 2), 'utf8');
+    } catch {
+      // Read-only / ephemeral FS
+    }
+  }
   return settings;
 }
 
 export function readLocalCmsData(): CmsData {
-  ensureDataDir();
+  if (memoryCmsData) return memoryCmsData;
   if (!fs.existsSync(CMS_FILE)) {
-    fs.writeFileSync(CMS_FILE, JSON.stringify(DEFAULT_CMS_DATA, null, 2), 'utf8');
-    return structuredClone(DEFAULT_CMS_DATA);
+    const initial = structuredClone(DEFAULT_CMS_DATA);
+    memoryCmsData = initial;
+    if (ensureDataDir()) {
+      try {
+        fs.writeFileSync(CMS_FILE, JSON.stringify(initial, null, 2), 'utf8');
+      } catch {
+        // Read-only / ephemeral FS
+      }
+    }
+    return initial;
   }
   try {
     const parsed = JSON.parse(fs.readFileSync(CMS_FILE, 'utf8')) as Partial<CmsData>;
-    return mergeWithDefaults(parsed);
+    const merged = mergeWithDefaults(parsed);
+    memoryCmsData = merged;
+    return merged;
   } catch {
     return structuredClone(DEFAULT_CMS_DATA);
   }
 }
 
 export function writeLocalCmsData(nextData: CmsData): CmsData {
-  ensureDataDir();
   const merged = mergeWithDefaults(nextData);
-  fs.writeFileSync(CMS_FILE, JSON.stringify(merged, null, 2), 'utf8');
+  memoryCmsData = merged;
+  if (ensureDataDir()) {
+    try {
+      fs.writeFileSync(CMS_FILE, JSON.stringify(merged, null, 2), 'utf8');
+    } catch {
+      // Read-only / ephemeral FS
+    }
+  }
   return merged;
 }
 
@@ -141,11 +194,12 @@ export function appendLocalPpdb(entry: PpdbRegistration): CmsData {
 }
 
 export function readStoredAdmin(): StoredAdminRecord | null {
-  ensureDataDir();
+  if (memoryStoredAdmin) return memoryStoredAdmin;
   if (!fs.existsSync(AUTH_FILE)) return null;
   try {
     const parsed = JSON.parse(fs.readFileSync(AUTH_FILE, 'utf8')) as StoredAdminRecord;
     if (parsed && parsed.username && parsed.passwordHash) {
+      memoryStoredAdmin = parsed;
       return parsed;
     }
     return null;
@@ -155,8 +209,14 @@ export function readStoredAdmin(): StoredAdminRecord | null {
 }
 
 export function writeStoredAdmin(record: StoredAdminRecord): void {
-  ensureDataDir();
-  fs.writeFileSync(AUTH_FILE, JSON.stringify(record, null, 2), 'utf8');
+  memoryStoredAdmin = record;
+  if (ensureDataDir()) {
+    try {
+      fs.writeFileSync(AUTH_FILE, JSON.stringify(record, null, 2), 'utf8');
+    } catch {
+      // Read-only / ephemeral FS
+    }
+  }
 }
 
 /**
@@ -169,6 +229,37 @@ export function isAllowedGasUrl(rawUrl: string): boolean {
     return parsed.hostname === 'script.google.com' && parsed.pathname.startsWith('/macros/');
   } catch {
     return false;
+  }
+}
+
+export async function fetchGasAuthStatus(
+  gasUrl: string
+): Promise<{ reachable: boolean; needsSetup: boolean }> {
+  if (!isAllowedGasUrl(gasUrl)) {
+    return { reachable: false, needsSetup: false };
+  }
+  const target = new URL(gasUrl);
+  target.searchParams.set('action', 'authStatus');
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8_000);
+  try {
+    const res = await fetch(target.toString(), {
+      method: 'GET',
+      signal: controller.signal,
+      headers: { Accept: 'application/json' },
+    });
+    if (!res.ok) {
+      return { reachable: false, needsSetup: false };
+    }
+    const json = (await res.json()) as { ok?: boolean; needsSetup?: boolean };
+    if (!json.ok) {
+      return { reachable: false, needsSetup: false };
+    }
+    return { reachable: true, needsSetup: Boolean(json.needsSetup) };
+  } catch {
+    return { reachable: false, needsSetup: false };
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -199,10 +290,10 @@ export async function fetchFromGasSpreadsheet(gasUrl: string): Promise<CmsData> 
   }
 }
 
-export async function postToGasSpreadsheet<T = unknown>(
+export async function postToGasSpreadsheetRaw<T = unknown>(
   gasUrl: string,
   payload: Record<string, unknown>
-): Promise<T> {
+): Promise<{ ok: boolean; error?: string; needsSetup?: boolean } & T> {
   if (!isAllowedGasUrl(gasUrl)) {
     throw new Error('URL Google Apps Script tidak valid.');
   }
@@ -218,12 +309,20 @@ export async function postToGasSpreadsheet<T = unknown>(
     if (!res.ok) {
       throw new Error(`Spreadsheet merespons status ${res.status}`);
     }
-    const json = (await res.json()) as { ok: boolean; error?: string } & T;
-    if (!json.ok) {
-      throw new Error(json.error || 'Operasi Spreadsheet gagal');
-    }
-    return json;
+    return (await res.json()) as { ok: boolean; error?: string; needsSetup?: boolean } & T;
   } finally {
     clearTimeout(timer);
   }
 }
+
+export async function postToGasSpreadsheet<T = unknown>(
+  gasUrl: string,
+  payload: Record<string, unknown>
+): Promise<T> {
+  const json = await postToGasSpreadsheetRaw<T>(gasUrl, payload);
+  if (!json.ok) {
+    throw new Error(json.error || 'Operasi Spreadsheet gagal');
+  }
+  return json;
+}
+

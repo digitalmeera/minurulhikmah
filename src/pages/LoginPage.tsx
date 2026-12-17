@@ -10,6 +10,9 @@ interface AuthStatusResponse {
   username: string | null;
   needsSetup: boolean;
   hasEnvAdmin: boolean;
+  authSource?: 'env' | 'spreadsheet' | 'local';
+  mode?: 'preview' | 'spreadsheet';
+  gasReachable?: boolean;
 }
 
 export const LoginPage: React.FC<{ cms: CmsData }> = ({ cms }) => {
@@ -18,6 +21,9 @@ export const LoginPage: React.FC<{ cms: CmsData }> = ({ cms }) => {
 
   const [checking, setChecking] = useState(true);
   const [needsSetup, setNeedsSetup] = useState(false);
+  const [authSource, setAuthSource] = useState<'env' | 'spreadsheet' | 'local'>('local');
+  const [gasUnreachable, setGasUnreachable] = useState(false);
+  const [apiUnavailable, setApiUnavailable] = useState(false);
   const [alreadyAuthed, setAlreadyAuthed] = useState(false);
 
   const [username, setUsername] = useState('');
@@ -29,7 +35,12 @@ export const LoginPage: React.FC<{ cms: CmsData }> = ({ cms }) => {
   useEffect(() => {
     let active = true;
     fetch('/api/auth/status', { credentials: 'include', cache: 'no-store' })
-      .then((r) => r.json())
+      .then(async (r) => {
+        if (!r.ok) {
+          throw new Error(`HTTP ${r.status}`);
+        }
+        return (await r.json()) as AuthStatusResponse;
+      })
       .then((data: AuthStatusResponse) => {
         if (!active) return;
         if (data.authenticated) {
@@ -38,9 +49,19 @@ export const LoginPage: React.FC<{ cms: CmsData }> = ({ cms }) => {
           return;
         }
         setNeedsSetup(Boolean(data.needsSetup));
+        if (data.authSource) {
+          setAuthSource(data.authSource);
+        }
+        if (data.mode === 'spreadsheet' && data.authSource !== 'env' && data.gasReachable === false) {
+          setGasUnreachable(true);
+        } else {
+          setGasUnreachable(false);
+        }
       })
       .catch(() => {
-        // biarkan form tetap tampil
+        if (active) {
+          setApiUnavailable(true);
+        }
       })
       .finally(() => {
         if (active) setChecking(false);
@@ -70,7 +91,12 @@ export const LoginPage: React.FC<{ cms: CmsData }> = ({ cms }) => {
       });
       const json = (await res.json()) as { ok: boolean; error?: string; needsSetup?: boolean };
       if (!res.ok || !json.ok) {
-        if (json.needsSetup) setNeedsSetup(true);
+        if (json.needsSetup) {
+          setNeedsSetup(true);
+          setAuthSource('spreadsheet');
+          setError('Belum ada akun admin terdaftar. Silakan buat username dan password baru terlebih dahulu.');
+          return;
+        }
         setError(json.error || 'Login gagal.');
         return;
       }
@@ -141,6 +167,18 @@ export const LoginPage: React.FC<{ cms: CmsData }> = ({ cms }) => {
           </div>
         </div>
 
+        {apiUnavailable && (
+          <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-900 leading-relaxed">
+            <strong>Koneksi Server API Belum Aktif:</strong> Halaman login membutuhkan backend API (<code>/api/*</code>). Pastikan Anda menjalankan server Node.js/Express atau mengaktifkan Vercel Serverless Function (<code>api/index.ts</code> + <code>vercel.json</code>).
+          </div>
+        )}
+
+        {gasUnreachable && (
+          <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-900 leading-relaxed">
+            <strong>Koneksi Google Spreadsheet Belum Merespons:</strong> Mode Spreadsheet aktif, namun URL Web App Apps Script tidak dapat dijangkau. Pastikan deployment Apps Script memiliki akses <em>Anyone</em> dan versi <code>code.gs</code> terbaru sudah dideploy ulang.
+          </div>
+        )}
+
         {checking || alreadyAuthed ? (
           <div className="py-6 text-center text-sm text-slate-600">
             Memeriksa status sesi admin...
@@ -150,7 +188,9 @@ export const LoginPage: React.FC<{ cms: CmsData }> = ({ cms }) => {
             <div className="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 text-xs text-[#0d5728] leading-relaxed flex items-start gap-2.5">
               <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5 text-[#157a37]" />
               <span>
-                Belum ada akun admin terdaftar. Buat username dan password pengelola pertama Anda sekarang (dienkripsi aman dengan scrypt di server).
+                {authSource === 'spreadsheet'
+                  ? 'Belum ada akun admin terdaftar di database Spreadsheet (sheet AdminAuth). Buat username dan password pengelola pertama Anda sekarang untuk disimpan terenkripsi ke Spreadsheet.'
+                  : 'Belum ada akun admin terdaftar. Buat username dan password pengelola pertama Anda sekarang (dienkripsi aman dengan scrypt di server).'}
               </span>
             </div>
 
@@ -216,6 +256,13 @@ export const LoginPage: React.FC<{ cms: CmsData }> = ({ cms }) => {
           </form>
         ) : (
           <form onSubmit={handleLogin} className="space-y-4">
+            {authSource === 'env' && (
+              <div className="p-3.5 rounded-2xl bg-sky-50 border border-sky-200 text-xs text-sky-900 leading-relaxed">
+                <strong>Kredensial Environment Aktif:</strong> Login dikunci menggunakan variabel lingkungan{' '}
+                <code>ADMIN_USERNAME</code> &amp; <code>ADMIN_PASSWORD</code> di server. Jika ingin membuat akun baru langsung di Spreadsheet (<code>AdminAuth</code>), hapus variabel tersebut dari pengaturan Environment/Secrets lalu muat ulang halaman.
+              </div>
+            )}
+
             {error && (
               <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-semibold">
                 {error}

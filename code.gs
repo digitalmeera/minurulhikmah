@@ -381,6 +381,13 @@ function doPost(e) {
     if (action === 'login') {
       var u = String(body.username || '').trim();
       var p = String(body.password || '');
+      if (!hasAdminUser_()) {
+        return jsonOutput_({
+          ok: false,
+          needsSetup: true,
+          error: 'Belum ada akun admin terdaftar di sheet AdminAuth. Silakan buat akun admin pertama.'
+        });
+      }
       if (!verifyAdminLogin_(u, p)) {
         return jsonOutput_({ ok: false, error: 'Username atau password salah.' });
       }

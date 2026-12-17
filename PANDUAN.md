@@ -79,13 +79,13 @@ Buka browser di `http://localhost:3000`.
 
 > **Penting:** Setiap kali Anda mengubah kode di `code.gs`, selalu lakukan **Deploy > Manage deployments > Edit (ikon pensil) > New version > Deploy** agar perubahan aktif pada URL Web App yang sama.
 
-### Langkah D — Menghubungkan Website ke Spreadsheet (`IS_PREVIEW = false`)
-1. Buka halaman utama website, gulir ke **Footer** paling bawah di pojok kanan teks hak cipta untuk membuka tombol login admin tersembunyi (atau buka `/login.html`).
-2. Buat akun admin pada kunjungan pertama, atau login dengan akun yang sudah aktif.
-3. Masuk ke menu **Spreadsheet & Akun**.
+### Langkah D — Menghubungkan Website ke Spreadsheet (`IS_PREVIEW = false`) & Membuat Akun Admin
+1. Buka halaman `/login.html` (atau klik ikon gembok/tombol tersembunyi di pojok kanan teks hak cipta pada **Footer** halaman utama).
+2. Jika di Spreadsheet (tab `AdminAuth`) atau server lokal **belum ada akun admin**, halaman `/login.html` akan **otomatis menampilkan form Aktivasi Akun Pengelola Pertama** untuk membuat **Username** dan **Password** baru (yang langsung dienkripsi dan disimpan ke tab `AdminAuth` bila Spreadsheet sudah aktif).
+3. Setelah masuk ke Dashboard, buka menu **Spreadsheet & Akun**.
 4. Tempelkan **URL Web App Google Apps Script**, klik **Tes Koneksi Spreadsheet** hingga muncul status berhasil.
 5. Hilangkan centang **Aktifkan IS_PREVIEW (Dummy)** agar `IS_PREVIEW` menjadi `false`, lalu klik **Simpan Pengaturan Sumber Data**.
-   *(Sebagai alternatif di kode sumber, Anda juga dapat mengubah `export const IS_PREVIEW = false;` pada file `src/config/appConfig.ts` dan mengisi `GAS_WEBAPP_URL` di `.env`.)*
+   *(Sebagai alternatif di kode sumber atau saat deploy di Vercel, atur `export const IS_PREVIEW = false;` di `src/config/appConfig.ts` dan isi `GAS_WEBAPP_URL` pada Environment Variables. Jika sheet `AdminAuth` masih kosong saat deploy pertama kali, cukup buka `/login.html` dan buat username & password baru — akun akan tersimpan otomatis ke sheet `AdminAuth` di Google Spreadsheet.)*
 
 ---
 
@@ -106,36 +106,24 @@ Buka browser di `http://localhost:3000`.
 
 ## 5. Panduan Deploy ke Vercel
 
-Aplikasi ini memiliki backend Express (`server.ts`) untuk API (`/api/cms`, `/api/ppdb`, `/api/auth/*`, `/api/admin/*`) dan halaman MPA hasil build `vite build`.
+Aplikasi ini sudah dilengkapi `vercel.json` dan `api/index.ts` agar Vercel otomatis membangun halaman HTML (`dist/`) sekaligus menjalankan rute API `/api/*` sebagai Serverless Function.
 
-> **Catatan Kritis untuk Vercel (Serverless / Ephemeral Filesystem):**
-> Filesystem pada Vercel bersifat sementara (*read-only / ephemeral*), sehingga file lokal di folder `data/` akan terhapus setiap kali server *cold-start* atau deploy ulang. Karena itu, **saat deploy di Vercel wajib menggunakan mode Live Spreadsheet (`IS_PREVIEW = false`)** serta mengatur kredensial admin melalui **Environment Variables Vercel**.
+> **Catatan Kritis untuk Vercel:**
+> Filesystem pada Vercel bersifat sementara (*read-only / ephemeral*), sehingga file lokal tidak bertahan antar restart. Karena itu, **saat deploy di Vercel wajib memakai mode Live Spreadsheet (`IS_PREVIEW = false`)** serta mengisi `GAS_WEBAPP_URL` dan `SESSION_SECRET` di Environment Variables Vercel.
 
 ### Langkah Deploy di Vercel
-1. Pastikan kode sudah didorong ke repository **GitHub / GitLab / Bitbucket**.
-2. Di root proyek, buat file `vercel.json` agar Vercel membangun folder `dist/` dan meneruskan request melalui Express backend (`server.ts`):
-   ```json
-   {
-     "version": 2,
-     "buildCommand": "npm run build",
-     "rewrites": [
-       { "source": "/api/(.*)", "destination": "/api/server" }
-     ]
-   }
-   ```
-   Jika menggunakan Vercel Node/Express runtime, pastikan entrypoint server (`server.ts` atau wrapper `api/server.ts`) mengekspor instance `app` Express saat dijalankan di serverless Vercel, atau gunakan platform hosting Node.js persisten (VPS / Railway / Render / cPanel) apabila tidak ingin memisahkan serverless function.
-3. Buka [Dashboard Vercel](https://vercel.com), klik **Add New > Project**, lalu impor repository Anda.
-4. Pada bagian **Build & Output Settings**:
+1. Pastikan `export const IS_PREVIEW = false;` di `src/config/appConfig.ts`, lalu dorong kode ke repository **GitHub / GitLab / Bitbucket** (pastikan folder lokal `data/` tidak ikut terkirim — sudah diabaikan oleh `.gitignore`).
+2. Buka [Dashboard Vercel](https://vercel.com), klik **Add New > Project**, lalu impor repository Anda.
+3. Pada bagian **Build & Output Settings** (otomatis terbaca dari `vercel.json`):
    - **Build Command**: `npm run build`
    - **Output Directory**: `dist`
-5. Pada bagian **Environment Variables**, tambahkan seluruh variabel wajib berikut:
+4. Pada bagian **Environment Variables**, tambahkan variabel berikut:
    - `NODE_ENV` = `production`
-   - `GAS_WEBAPP_URL` = `https://script.google.com/macros/s/ID_DEPLOYMENT_ANDA/exec`
-   - `ADMIN_USERNAME` = `admin_madrasah` *(ubah sesuai keinginan)*
-   - `ADMIN_PASSWORD` = `KataSandiKuatAnda123!` *(minimal 8 karakter)*
-   - `SESSION_SECRET` = string acak minimal 32 karakter *(agar cookie sesi tetap valid antar instance)*
-6. Jika ingin langsung aktif tanpa menyetel ulang dari UI setelah deploy di Vercel, ubah `export const IS_PREVIEW = false;` di `src/config/appConfig.ts` sebelum push ke Git.
-7. Klik **Deploy** dan uji endpoint `/api/cms` serta halaman `/ppdb.html` dan `/login.html`.
+   - `GAS_WEBAPP_URL` = `https://script.google.com/macros/s/ID_DEPLOYMENT_ANDA/exec` *(wajib)*
+   - `SESSION_SECRET` = string acak minimal 32 karakter *(wajib, agar sesi login admin tidak ter-reset)*
+   - *(Opsional)* `ADMIN_USERNAME` dan `ADMIN_PASSWORD`: **isi hanya jika** Anda ingin mengunci login admin lewat Environment Variables Vercel. **Kosongkan** kedua variabel ini jika Anda ingin membuat & mengelola akun admin langsung melalui halaman `/login.html` dan sheet `AdminAuth` di Google Spreadsheet!
+5. Klik **Deploy** dan tunggu hingga selesai.
+6. Buka `https://domain-anda.vercel.app/login.html`. Karena sheet `AdminAuth` di Spreadsheet masih kosong (dan `ADMIN_USERNAME`/`ADMIN_PASSWORD` tidak diisi), halaman login akan otomatis menampilkan form **Aktivasi Akun Pengelola Pertama** untuk membuat username & password baru yang langsung tersimpan terenkripsi ke sheet `AdminAuth`.
 
 ---
 

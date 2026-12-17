@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 
 export interface SessionPayload {
   username: string;
+  gasToken?: string;
   iat: number;
   exp: number;
 }
@@ -46,11 +47,13 @@ export function timingSafeStringEqual(a: string, b: string): boolean {
 export function signSessionToken(
   username: string,
   secret: string,
-  ttlMs: number = DEFAULT_TTL_MS
+  ttlMs: number = DEFAULT_TTL_MS,
+  gasToken?: string
 ): string {
   const now = Date.now();
   const payload: SessionPayload = {
     username,
+    ...(gasToken ? { gasToken } : {}),
     iat: now,
     exp: now + ttlMs,
   };
@@ -117,3 +120,51 @@ export function parseCookieHeader(cookieHeader: string | undefined): Record<stri
   }
   return cookies;
 }
+
+export type AuthSource = 'env' | 'spreadsheet' | 'local';
+
+export interface AuthStatusInput {
+  hasEnvAdmin: boolean;
+  hasLocalAdmin: boolean;
+  mode: 'preview' | 'spreadsheet';
+  gasReachable: boolean;
+  gasNeedsSetup: boolean;
+}
+
+export interface AuthStatusResult {
+  needsSetup: boolean;
+  authSource: AuthSource;
+}
+
+/**
+ * Menentukan apakah halaman /login.html harus menampilkan form aktivasi akun admin baru.
+ * Pada mode Spreadsheet, status sheet AdminAuth di Google Spreadsheet menjadi sumber kebenaran
+ * utama (selama env admin tidak diset), bahkan jika file lokal lama masih tersisa.
+ */
+export function resolveAuthStatusState(input: AuthStatusInput): AuthStatusResult {
+  if (input.hasEnvAdmin) {
+    return { needsSetup: false, authSource: 'env' };
+  }
+  if (input.mode === 'spreadsheet' && input.gasReachable) {
+    return {
+      needsSetup: Boolean(input.gasNeedsSetup),
+      authSource: 'spreadsheet',
+    };
+  }
+  return {
+    needsSetup: !input.hasLocalAdmin,
+    authSource: 'local',
+  };
+}
+
+/**
+ * Mengabaikan nilai placeholder seperti MY_ADMIN_PASSWORD / CHANGE_ME agar
+ * tidak mengunci halaman aktivasi akun admin pertama secara tidak sengaja.
+ */
+export function isPlaceholderSecret(value: string | undefined | null): boolean {
+  const trimmed = String(value || '').trim();
+  if (!trimmed) return true;
+  return /^(MY_|YOUR_|CHANGE_ME|REPLACE_ME|PLACEHOLDER|ISI_|GANTI_)/i.test(trimmed);
+}
+
+

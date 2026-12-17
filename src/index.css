@@ -1,0 +1,44 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --font-sans: 'Plus Jakarta Sans', ui-sans-serif, system-ui, sans-serif;
+    --font-script: 'Caveat', 'Lora', cursive, serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  }
+
+  html {
+    font-family: var(--font-sans);
+    scroll-behavior: smooth;
+    color: #14281d;
+    background-color: #f9fbf9;
+  }
+
+  body {
+    margin: 0;
+    overflow-x: hidden;
+    -webkit-font-smoothing: antialiased;
+  }
+}
+
+.font-script {
+  font-family: var(--font-script);
+}
+
+.font-mono-tabular {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Soft botanical leaf wash backdrop matching reference */
+.bg-leaf-wash {
+  background-color: #f7fbf7;
+  background-image:
+    radial-gradient(circle at 8% 20%, rgba(187, 247, 208, 0.45) 0%, transparent 45%),
+    radial-gradient(circle at 92% 75%, rgba(187, 247, 208, 0.5) 0%, transparent 48%),
+    radial-gradient(circle at 50% 0%, rgba(255, 255, 255, 0.9) 0%, transparent 70%);
+}

@@ -1,0 +1,6 @@
+{
+  "name": "MI Nurul Hikmah Dukuhbenda",
+  "description": "Website resmi dan Sistem Manajemen Konten (CMS) Madrasah Ibtidaiyah Nurul Hikmah Dukuhbenda - RCTI (Religius, Cerdas, Terampil & Inovatif).",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
